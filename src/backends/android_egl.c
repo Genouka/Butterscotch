@@ -10,7 +10,7 @@
 #include "common.h"
 #include "platformdefs.h"
 #include "gettime.h"
-#include "runner_mouse.h"
+#include "bsdbg.h"
 
 #include <android/log.h>
 #include <android/native_window.h>
@@ -81,10 +81,54 @@ static JNIEnv *android_env(void) {
     return env;
 }
 
+BSDBG_API intptr_t Bsdbg_AcquireAndroidNativeWindow(intptr_t surfaceJObject) {
+    JNIEnv* env;
+    ANativeWindow* window;
+
+    if (surfaceJObject == 0)
+        return 0;
+    env = android_env();
+    if (env == NULL) {
+        logWarn("Android backend: no JNIEnv for the host surface\n");
+        return 0;
+    }
+    window = ANativeWindow_fromSurface(env, (jobject) surfaceJObject);
+    if (window == NULL) {
+        logWarn("Android backend: ANativeWindow_fromSurface failed\n");
+        return 0;
+    }
+    /* Keep a reference until the receiving process has acquired its own. */
+    ANativeWindow_acquire(window);
+    return (intptr_t) window;
+}
+
+BSDBG_API void Bsdbg_ReleaseAndroidNativeWindow(intptr_t nativeWindow) {
+    if (nativeWindow != 0)
+        ANativeWindow_release((ANativeWindow*) nativeWindow);
+}
+
 bool platformSetEmbeddedWindow(intptr_t handle, int32_t kind) {
     JNIEnv *env;
     jobject global;
     ANativeWindow *window;
+
+    /* Raw ANativeWindow from another process: no JNI references involved. */
+    if (kind == BSDBG_EMBED_ANDROID_NATIVE_WINDOW) {
+        if (handle == 0)
+            return false;
+        window = (ANativeWindow*) handle;
+        ANativeWindow_acquire(window);
+        if (g_window != NULL)
+            ANativeWindow_release(g_window);
+        if (g_surface != NULL) {
+            env = android_env();
+            if (env != NULL)
+                (*env)->DeleteGlobalRef(env, g_surface);
+            g_surface = NULL;
+        }
+        g_window = window;
+        return true;
+    }
 
     /* BSDBG_EMBED_ANDROID_SURFACE: handle is an android.view.Surface jobject. */
     if (kind != 2 || handle == 0) {

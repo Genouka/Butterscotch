@@ -267,8 +267,26 @@ if(PLATFORM STREQUAL "embedded")
     if(ANDROID)
         target_link_options(${BUTTERSCOTCH_TARGET} PRIVATE "-Wl,-z,max-page-size=16384")
     endif()
+    # Out-of-process host for Android/Linux/macOS. Packaged as libbsdbg-host.so
+    # on Android so it can live in the APK's lib/<abi> directory.
+    if(UNIX)
+        add_executable(bsdbg_host
+            "${CMAKE_CURRENT_SOURCE_DIR}/../ButterscotchDbg/host/bsdbg_host_posix.c")
+        target_include_directories(bsdbg_host PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../ButterscotchDbg/include")
+        target_link_libraries(bsdbg_host PRIVATE ${CMAKE_DL_LIBS})
+        find_package(Threads QUIET)
+        if(Threads_FOUND)
+            target_link_libraries(bsdbg_host PRIVATE Threads::Threads)
+        endif()
+        if(ANDROID)
+            set_target_properties(bsdbg_host PROPERTIES
+                OUTPUT_NAME "libbsdbg-host"
+                SUFFIX ".so")
+            target_link_options(bsdbg_host PRIVATE "-Wl,-z,max-page-size=16384")
+        endif()
+    endif()
 endif()
-
 # Video playback backend
 set(VIDEO_BACKEND "ffmpeg" CACHE STRING "Video playback backend (ffmpeg or none)")
 set(BUTTERSCOTCH_FFMPEG_STATIC_LIBS "")
